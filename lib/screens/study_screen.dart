@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:drift/drift.dart' as drift;
@@ -18,6 +19,9 @@ import 'edit_deck_screen.dart';
 /// Minimum fling velocity (px/s) along the dominant axis before a swipe
 /// counts as a rating gesture, rather than an accidental drag.
 const _kSwipeVelocityThreshold = 250.0;
+
+/// The widest the study card gets.
+const _kStudyWidth = 640.0;
 
 /// Everything needed to put a card back exactly how it was before its most
 /// recent rating - a single-level undo, not a full history stack.
@@ -285,7 +289,9 @@ class _StudyScreenState extends State<StudyScreen>
                     : db.select(db.cards))
             .watch(),
         builder: (context, snapshot) {
-          final allCards = snapshot.data ?? [];
+          // Still loading: don't flash "No cards yet" at a deck that has some.
+          if (!snapshot.hasData) return const SizedBox.shrink();
+          final allCards = snapshot.data!;
           final now = DateTime.now();
           final dueCards = widget.ignoreDueDate
               ? allCards
@@ -305,39 +311,58 @@ class _StudyScreenState extends State<StudyScreen>
           final questionText = card.isCloze ? maskCloze(card.front) : card.front;
           final answerText = card.isCloze ? revealCloze(card.front) : card.back;
 
+          final margin = pageMargin(context, maxWidth: _kStudyWidth);
+          final height = MediaQuery.sizeOf(context).height;
+          // On a tablet the card keeps a card's shape in the middle of the
+          // screen instead of stretching to fill it.
+          final cardShaped = isWide(context) && height > 700;
           return Column(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              // Thin session progress bar
-              LinearProgressIndicator(
-                value: progressValue,
-                minHeight: 4,
-                backgroundColor: colorScheme.surfaceContainerHighest,
-                color: colorScheme.primary,
+              // Session progress bar
+              Padding(
+                padding: EdgeInsets.fromLTRB(margin, 4, margin, 0),
+                child: LinearProgressIndicator(
+                  value: progressValue,
+                  minHeight: 8,
+                  borderRadius: BorderRadius.circular(4),
+                  backgroundColor: colorScheme.surfaceContainerHighest,
+                  color: colorScheme.primary,
+                ),
               ),
               // Counter row
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                padding: EdgeInsets.fromLTRB(margin, 10, margin, 12),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
                       '${_studiedCount + 1} / $total',
                       style: TextStyle(
-                        color: colorScheme.primary,
+                        color: colorScheme.onSurface,
                         fontWeight: FontWeight.w700,
-                        fontSize: 13,
+                        fontSize: 14,
                       ),
                     ),
-                    Text(
-                      '$remaining to go',
-                      style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 12),
+                    Flexible(
+                      child: Text(
+                        '$remaining to go',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 14),
+                      ),
                     ),
                   ],
                 ),
               ),
               // Flip card
-              Expanded(
-                child: Semantics(
+              Flexible(
+                fit: cardShaped ? FlexFit.loose : FlexFit.tight,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: cardShaped ? _kStudyWidth * 0.75 : double.infinity,
+                  ),
+                  child: Semantics(
                   label: isFront
                       ? 'Flashcard question: $questionText. Tap or swipe up to flip.'
                       : 'Flashcard answer: $answerText. Swipe to rate, or use the buttons below.',
@@ -363,7 +388,10 @@ class _StudyScreenState extends State<StudyScreen>
                                   child: _buildCardFace(
                                     text: answerText,
                                     isAnswer: true,
-                                    label: 'ANSWER',
+                                    label: 'Answer',
+                                    question: card.isCloze ? null : questionText,
+                                    clozeTemplate: card.isCloze ? card.front : null,
+                                    hasMore: remaining > 1,
                                     imagePath: card.backImagePath,
                                     audioPath: card.backAudioPath,
                                   ),
@@ -371,7 +399,8 @@ class _StudyScreenState extends State<StudyScreen>
                               : _buildCardFace(
                                   text: questionText,
                                   isAnswer: false,
-                                  label: card.isCloze ? 'CLOZE' : 'QUESTION',
+                                  label: card.isCloze ? 'Fill in the blank' : 'Question',
+                                  hasMore: remaining > 1,
                                   imagePath: card.frontImagePath,
                                   audioPath: card.frontAudioPath,
                                 ),
@@ -380,43 +409,27 @@ class _StudyScreenState extends State<StudyScreen>
                     ),
                   ),
                 ),
-              ),
-              // Rating buttons or flip hint
-              if (!isFront)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                  child: Row(
-                    children: [
-                      _rateButton('Again', card, 0, context.appColors.ratingAgain,
-                          Icons.replay),
-                      const SizedBox(width: 8),
-                      _rateButton('Hard', card, 2, context.appColors.ratingHard,
-                          Icons.trending_flat),
-                      const SizedBox(width: 8),
-                      _rateButton('Good', card, 3, context.appColors.ratingGood,
-                          Icons.check),
-                      const SizedBox(width: 8),
-                      _rateButton('Easy', card, 4, context.appColors.ratingEasy,
-                          Icons.bolt),
-                    ],
-                  ),
-                )
-              else
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 28),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.touch_app_outlined,
-                          size: 16, color: colorScheme.onSurfaceVariant),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Tap card to flip',
-                        style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 13),
-                      ),
-                    ],
-                  ),
                 ),
+              ),
+              // Rating buttons or flip button
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(margin, 16, margin, 20),
+                  child: isFront
+                      ? SizedBox(
+                          width: cardShaped ? 320 : double.infinity,
+                          child: FilledButton(
+                            style: FilledButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 18),
+                            ),
+                            onPressed: _flip,
+                            child: const Text('Show answer'),
+                          ),
+                        )
+                      : _buildRatingButtons(card),
+                ),
+              ),
             ],
           );
         },
@@ -428,74 +441,126 @@ class _StudyScreenState extends State<StudyScreen>
     required String text,
     required bool isAnswer,
     required String label,
+    required bool hasMore,
+    String? question,
+    String? clozeTemplate,
     String? imagePath,
     String? audioPath,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
-    final bgColor = isAnswer ? colorScheme.primary : colorScheme.surface;
-    final textColor = isAnswer ? colorScheme.onPrimary : colorScheme.onSurface;
+    final colors = context.appColors;
+    final background = isAnswer ? colors.accent : colorScheme.surfaceContainer;
+    final textColor = isAnswer ? colors.onAccent : colorScheme.onSurface;
+    final mutedColor = isAnswer ? colors.onAccentMuted : colorScheme.onSurfaceVariant;
+    final margin = pageMargin(context, maxWidth: _kStudyWidth);
+    // A phone on its side, or with very large text, has no height to spare
+    // for the label.
+    final isShort =
+        MediaQuery.sizeOf(context).height < MediaQuery.textScalerOf(context).scale(480);
 
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 20),
-      padding: const EdgeInsets.fromLTRB(28, 24, 28, 28),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(24),
-        border: isAnswer ? null : Border.all(color: colorScheme.outlineVariant, width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: isAnswer
-                ? colorScheme.primary.withValues(alpha: 0.35)
-                : colorScheme.shadow.withValues(alpha: 0.07),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: margin),
+      child: Stack(
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              color: textColor.withValues(alpha: 0.4),
-              letterSpacing: 1.8,
-            ),
-          ),
-          Expanded(
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (imagePath != null) ...[
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Image.file(File(imagePath), height: 120, fit: BoxFit.contain),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                  Text(
-                    text,
-                    style: TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w500,
-                      color: textColor,
-                      height: 1.4,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  if (audioPath != null) ...[
-                    const SizedBox(height: 12),
-                    IconButton(
-                      icon: Icon(Icons.play_circle_fill, size: 36, color: textColor),
-                      tooltip: 'Play audio',
-                      onPressed: () => _playAudio(audioPath),
-                    ),
-                  ],
-                ],
+          // The next card, peeking out from underneath.
+          if (hasMore)
+            Positioned.fill(
+              left: 16,
+              right: 16,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(32),
+                ),
               ),
+            ),
+          Container(
+            width: double.infinity,
+            margin: EdgeInsets.only(bottom: hasMore ? 12 : 0),
+            padding: isShort
+                ? const EdgeInsets.symmetric(horizontal: 24, vertical: 12)
+                : const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: background,
+              borderRadius: BorderRadius.circular(32),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!isShort) ...[
+                  Text(
+                    label,
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: mutedColor),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                Expanded(
+                  // Centered while it fits, scrolls when it doesn't.
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => SingleChildScrollView(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: constraints.maxHeight,
+                          minWidth: constraints.maxWidth,
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (question != null) ...[
+                              Text(
+                                question,
+                                style: TextStyle(fontSize: 17, height: 1.35, color: mutedColor),
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+                            if (imagePath != null) ...[
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(16),
+                                child: Image.file(File(imagePath), height: 160, fit: BoxFit.contain),
+                              ),
+                              const SizedBox(height: 16),
+                            ],
+                            Text.rich(
+                              TextSpan(
+                                children: clozeTemplate == null
+                                    ? [TextSpan(text: text)]
+                                    : [
+                                        for (final part in splitCloze(clozeTemplate))
+                                          TextSpan(
+                                            text: part.text,
+                                            style: part.isAnswer
+                                                ? const TextStyle(fontWeight: FontWeight.w800)
+                                                : TextStyle(
+                                                    fontWeight: FontWeight.w500,
+                                                    color: mutedColor,
+                                                  ),
+                                          ),
+                                      ],
+                              ),
+                              style: TextStyle(
+                                fontSize: _cardFontSize(text, constraints.maxWidth),
+                                fontWeight: FontWeight.w700,
+                                color: textColor,
+                                height: 1.25,
+                                letterSpacing: -0.6,
+                              ),
+                            ),
+                            if (audioPath != null) ...[
+                              const SizedBox(height: 12),
+                              IconButton(
+                                icon: Icon(Icons.play_circle_fill, size: 44, color: textColor),
+                                tooltip: 'Play audio',
+                                onPressed: () => _playAudio(audioPath),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -503,27 +568,78 @@ class _StudyScreenState extends State<StudyScreen>
     );
   }
 
-  Widget _rateButton(
-      String label, Card card, int quality, Color color, IconData icon) {
+  /// A single word fills the card and a paragraph still reads comfortably,
+  /// but never so large that a long word has to break across two lines.
+  double _cardFontSize(String text, double maxWidth) {
+    final base = switch (text.length) { < 24 => 40.0, < 90 => 30.0, _ => 22.0 };
+    final longestWord =
+        text.split(RegExp(r'\s+')).reduce((a, b) => b.length > a.length ? b : a);
+    final painter = TextPainter(
+      text: TextSpan(
+        text: longestWord,
+        style: DefaultTextStyle.of(context)
+            .style
+            .copyWith(fontSize: base, fontWeight: FontWeight.w800, letterSpacing: 0),
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width <= maxWidth ? base : math.max(14, base * maxWidth / width * 0.98);
+  }
+
+  Widget _buildRatingButtons(Card card) {
+    final colors = context.appColors;
+    final buttons = [
+      _rateButton('Again', card, 0, colors.ratingAgain),
+      _rateButton('Hard', card, 2, colors.ratingHard),
+      _rateButton('Good', card, 3, colors.ratingGood),
+      _rateButton('Easy', card, 4, colors.ratingEasy),
+    ];
+    // Two rows of two when large text would not fit four across.
+    final width = MediaQuery.sizeOf(context).width - 2 * pageMargin(context, maxWidth: _kStudyWidth);
+    if (width / 4 < MediaQuery.textScalerOf(context).scale(68)) {
+      return Column(
+        spacing: 8,
+        children: [
+          Row(spacing: 8, children: buttons.sublist(0, 2)),
+          Row(spacing: 8, children: buttons.sublist(2)),
+        ],
+      );
+    }
+    return Row(spacing: 8, children: buttons);
+  }
+
+  Widget _rateButton(String label, Card card, int quality, Color color) {
+    final days = fsrsSchedule(
+      stability: card.stability,
+      difficulty: card.difficulty,
+      quality: quality,
+    ).interval;
+    final surface = Theme.of(context).colorScheme.surface;
+
     return Expanded(
       child: FilledButton(
         style: FilledButton.styleFrom(
-          backgroundColor: color,
-          foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          backgroundColor: Color.alphaBlend(color.withValues(alpha: 0.14), surface),
+          foregroundColor: color,
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           elevation: 0,
         ),
         onPressed: () => _rateCard(card, quality),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 18),
-            const SizedBox(height: 3),
-            Text(label,
-                style: const TextStyle(
-                    fontSize: 11, fontWeight: FontWeight.w700)),
+            Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 2),
+            // When this card would come back.
+            Text(
+              reviewGapLabel(days),
+              maxLines: 1,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+            ),
           ],
         ),
       ),
@@ -536,52 +652,62 @@ class _StudyScreenState extends State<StudyScreen>
 
     if (totalCards == 0) {
       return Center(
-        child: Column(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Container(
-              width: 88,
-              height: 88,
+              width: 104,
+              height: 104,
               decoration: BoxDecoration(
                 color: colorScheme.primaryContainer,
-                shape: BoxShape.circle,
+                borderRadius: BorderRadius.circular(32),
               ),
               child: Icon(Icons.add_card_outlined,
-                  size: 44, color: colorScheme.primary),
+                  size: 44, color: colorScheme.onPrimaryContainer),
             ),
             const SizedBox(height: 20),
             Text('No cards yet',
+                textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.5,
                   color: colorScheme.onSurface,
                 )),
             const SizedBox(height: 8),
-            Text('Add some using the edit button above',
+            Text('Tap the pencil above to add some',
+                textAlign: TextAlign.center,
                 style: TextStyle(color: colorScheme.onSurfaceVariant)),
           ],
+          ),
         ),
       );
     }
     return Center(
-      child: Column(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Container(
-            width: 88,
-            height: 88,
+            width: 104,
+            height: 104,
             decoration: BoxDecoration(
               color: appColors.successBackground,
-              shape: BoxShape.circle,
+              borderRadius: BorderRadius.circular(32),
             ),
             child: Icon(Icons.check_circle_outline,
                 size: 44, color: appColors.successForeground),
           ),
           const SizedBox(height: 20),
           Text('All caught up!',
+                textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
+                fontSize: 26,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.5,
                 color: colorScheme.onSurface,
               )),
           const SizedBox(height: 8),
@@ -591,8 +717,10 @@ class _StudyScreenState extends State<StudyScreen>
           ),
           const SizedBox(height: 4),
           Text('Come back tomorrow',
+                textAlign: TextAlign.center,
               style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 13)),
         ],
+        ),
       ),
     );
   }
@@ -606,67 +734,79 @@ class _StudyScreenState extends State<StudyScreen>
         _studiedCount == 0 ? 0.0 : remembered / _studiedCount;
 
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
+      child: SingleChildScrollView(
+        padding: EdgeInsets.symmetric(horizontal: pageMargin(context, maxWidth: 480), vertical: 24),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Stack(
-              alignment: Alignment.center,
-              children: [
-                SizedBox(
-                  width: 110,
-                  height: 110,
-                  child: CircularProgressIndicator(
-                    value: ratio,
-                    strokeWidth: 10,
-                    backgroundColor: colorScheme.surfaceContainerHighest,
-                    color: colorScheme.primary,
-                    strokeCap: StrokeCap.round,
+            Container(
+              padding: const EdgeInsets.all(28),
+              decoration: BoxDecoration(
+                color: appColors.accent,
+                borderRadius: BorderRadius.circular(32),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Session Complete!',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: appColors.onAccent,
+                    ),
                   ),
-                ),
-                Column(
-                  children: [
-                    Text(
+                  const SizedBox(height: 24),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
                       '${(ratio * 100).round()}%',
                       style: TextStyle(
-                          fontSize: 24, fontWeight: FontWeight.w800, color: colorScheme.onSurface),
+                        fontSize: 80,
+                        height: 1,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -3,
+                        color: appColors.onAccent,
+                      ),
                     ),
-                    Text(
-                      'recalled',
-                      style: TextStyle(fontSize: 11, color: colorScheme.onSurfaceVariant),
+                  ),
+                  Text(
+                    'recalled',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: appColors.onAccent,
                     ),
-                  ],
-                ),
-              ],
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'You reviewed $_studiedCount card${_studiedCount == 1 ? '' : 's'}',
+                    style: TextStyle(fontSize: 16, color: appColors.onAccentMuted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 8),
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceContainer,
+                borderRadius: BorderRadius.circular(28),
+              ),
+              child: Row(
+                children: [
+                  _summaryCount('Again', _ratingCounts[0] ?? 0, appColors.ratingAgain),
+                  _summaryCount('Hard', _ratingCounts[2] ?? 0, appColors.ratingHard),
+                  _summaryCount('Good', _ratingCounts[3] ?? 0, appColors.ratingGood),
+                  _summaryCount('Easy', _ratingCounts[4] ?? 0, appColors.ratingEasy),
+                ],
+              ),
             ),
             const SizedBox(height: 24),
-            Text('Session Complete!',
-                style: TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w700,
-                  color: colorScheme.onSurface,
-                )),
-            const SizedBox(height: 6),
-            Text(
-              'You reviewed $_studiedCount card${_studiedCount == 1 ? '' : 's'}',
-              style: TextStyle(fontSize: 15, color: colorScheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 32),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                _summaryChip('Again', _ratingCounts[0] ?? 0, appColors.ratingAgain),
-                _summaryChip('Hard', _ratingCounts[2] ?? 0, appColors.ratingHard),
-                _summaryChip('Good', _ratingCounts[3] ?? 0, appColors.ratingGood),
-                _summaryChip('Easy', _ratingCounts[4] ?? 0, appColors.ratingEasy),
-              ],
-            ),
-            const SizedBox(height: 36),
-            FilledButton.icon(
+            FilledButton(
+              style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 18)),
               onPressed: () => Navigator.pop(context),
-              icon: const Icon(Icons.arrow_back, size: 18),
-              label: const Text('Back to Decks'),
+              child: const Text('Back to Decks'),
             ),
           ],
         ),
@@ -674,27 +814,25 @@ class _StudyScreenState extends State<StudyScreen>
     );
   }
 
-  Widget _summaryChip(String label, int count, Color color) {
+  Widget _summaryCount(String label, int count, Color color) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Column(
-      children: [
-        Container(
-          width: 52,
-          height: 52,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.1),
-            shape: BoxShape.circle,
-          ),
-          child: Text(
+    return Expanded(
+      child: Column(
+        children: [
+          Text(
             '$count',
             style: TextStyle(
-                fontSize: 22, fontWeight: FontWeight.w800, color: color),
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+              color: count == 0 ? colorScheme.onSurfaceVariant : color,
+            ),
           ),
-        ),
-        const SizedBox(height: 5),
-        Text(label, style: TextStyle(fontSize: 11, color: colorScheme.onSurfaceVariant)),
-      ],
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(label, style: TextStyle(fontSize: 14, color: colorScheme.onSurfaceVariant)),
+          ),
+        ],
+      ),
     );
   }
 }

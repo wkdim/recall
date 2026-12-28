@@ -45,6 +45,9 @@ flutter test
 flutter analyze
 ```
 
+GitHub runs both on every push to `master` and on every pull request
+(`.github/workflows/tests.yml`).
+
 Widget/unit tests use Drift's `NativeDatabase.memory()` via
 `AppDatabase.forTesting()` - never instantiate `AppDatabase()` directly in
 a test, it hangs (no `path_provider` plugin registration in a bare test
@@ -68,9 +71,6 @@ test`.
 - [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) - also published at
   <https://wkdim.github.io/recall/privacy/> once GitHub Pages is enabled
   for this repo.
-- [`SESSION_SUMMARY.md`](SESSION_SUMMARY.md) - a running log of what's been
-  built and why, useful if you're picking this project back up after a
-  break.
 
 ## Status
 

@@ -218,7 +218,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Paris is the [...] of France'), findsOneWidget);
-    expect(find.text('CLOZE'), findsOneWidget);
+    expect(find.text('Fill in the blank'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('flip-card')));
     await tester.pumpAndSettle();

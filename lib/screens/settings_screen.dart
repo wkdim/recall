@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../gamification/daily_goal.dart';
 import '../notifications/reminder_prefs.dart';
 import '../notifications/reminder_service.dart';
+import '../theme/app_theme.dart';
 
 const _kDailyGoalStep = 5;
 const _kMinDailyGoal = 5;
@@ -87,17 +88,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(title: const Text('Settings'), titleSpacing: pageMargin(context, maxWidth: 560)),
       body: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: EdgeInsets.fromLTRB(pageMargin(context, maxWidth: 560), 8, pageMargin(context, maxWidth: 560), 24),
         children: [
           Text(
-            'DAILY REMINDER',
+            'Daily reminder',
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 18,
               fontWeight: FontWeight.w700,
-              letterSpacing: 1.2,
-              color: colorScheme.onSurfaceVariant,
+              color: colorScheme.onSurface,
             ),
           ),
           const SizedBox(height: 8),
@@ -106,16 +106,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
           else ...[
             SwitchListTile(
               key: const ValueKey('reminder-toggle'),
-              contentPadding: EdgeInsets.zero,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+              tileColor: colorScheme.surfaceContainer,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
               value: _reminder!.enabled,
               onChanged: _toggleReminder,
               title: const Text('Remind me to study'),
               subtitle: const Text('One notification a day, with no due-count details.'),
             ),
-            if (_reminder!.enabled)
+            if (_reminder!.enabled) ...[
+              const SizedBox(height: 8),
               ListTile(
                 key: const ValueKey('reminder-time'),
-                contentPadding: EdgeInsets.zero,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+              tileColor: colorScheme.surfaceContainer,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                 leading: const Icon(Icons.schedule_outlined),
                 title: const Text('Time'),
                 trailing: Text(
@@ -124,46 +129,65 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 onTap: _pickTime,
               ),
+            ],
           ],
           const SizedBox(height: 28),
           Text(
-            'DAILY GOAL',
+            'Daily goal',
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 18,
               fontWeight: FontWeight.w700,
-              letterSpacing: 1.2,
-              color: colorScheme.onSurfaceVariant,
+              color: colorScheme.onSurface,
             ),
           ),
           const SizedBox(height: 8),
           if (_dailyGoal == null)
             const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
           else
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.flag_outlined),
-              title: const Text('Cards per day'),
-              subtitle: const Text("Shown as a progress bar on today's home card."),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceContainer,
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  IconButton(
-                    key: const ValueKey('dailyGoalDecrease'),
-                    icon: const Icon(Icons.remove_circle_outline),
-                    onPressed: _dailyGoal! <= _kMinDailyGoal ? null : () => _setDailyGoal(-_kDailyGoalStep),
+                  Text('Cards per day', style: TextStyle(fontSize: 16, color: colorScheme.onSurface)),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Shown as a progress bar on the home screen.',
+                    style: TextStyle(fontSize: 14, color: colorScheme.onSurfaceVariant),
                   ),
-                  SizedBox(
-                    width: 32,
-                    child: Text(
-                      '$_dailyGoal',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontWeight: FontWeight.w700, color: colorScheme.primary),
-                    ),
-                  ),
-                  IconButton(
-                    key: const ValueKey('dailyGoalIncrease'),
-                    icon: const Icon(Icons.add_circle_outline),
-                    onPressed: _dailyGoal! >= _kMaxDailyGoal ? null : () => _setDailyGoal(_kDailyGoalStep),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      IconButton.filled(
+                        key: const ValueKey('dailyGoalDecrease'),
+                        icon: const Icon(Icons.remove),
+                        tooltip: 'Fewer cards per day',
+                        onPressed:
+                            _dailyGoal! <= _kMinDailyGoal ? null : () => _setDailyGoal(-_kDailyGoalStep),
+                      ),
+                      Text(
+                        '$_dailyGoal',
+                        style: TextStyle(
+                          fontSize: 40,
+                          height: 1.1,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -1,
+                          color: colorScheme.onSurface,
+                        ),
+                      ),
+                      IconButton.filled(
+                        key: const ValueKey('dailyGoalIncrease'),
+                        icon: const Icon(Icons.add),
+                        tooltip: 'More cards per day',
+                        onPressed:
+                            _dailyGoal! >= _kMaxDailyGoal ? null : () => _setDailyGoal(_kDailyGoalStep),
+                      ),
+                    ],
                   ),
                 ],
               ),

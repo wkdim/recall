@@ -42,6 +42,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), null);
+    // Large text pushes the decks below the fold.
+    await tester.scrollUntilVisible(find.text('Deck'), 200, scrollable: find.byType(Scrollable).first);
+    expect(tester.takeException(), null);
     expect(find.text('Deck'), findsOneWidget);
 
     await db.close();

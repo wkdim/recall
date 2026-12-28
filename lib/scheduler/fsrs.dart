@@ -83,3 +83,10 @@ FsrsResult fsrsSchedule({
     interval: _intervalFromStability(newStability, requestRetention),
   );
 }
+
+/// A review gap short enough for a button: "1 day", "12 days", "3 mo", "2 yr".
+String reviewGapLabel(int days) {
+  if (days < 30) return '$days day${days == 1 ? '' : 's'}';
+  if (days < 365) return '${(days / 30).round()} mo';
+  return '${(days / 365).round()} yr';
+}

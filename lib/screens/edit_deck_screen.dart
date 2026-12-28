@@ -15,6 +15,7 @@ import '../importexport/deck_transfer.dart';
 import '../media/media_picker.dart';
 import '../media/media_storage.dart';
 import '../tags/tag_utils.dart';
+import '../theme/app_theme.dart';
 import 'generate_cards_screen.dart';
 
 class EditDeckScreen extends StatefulWidget {
@@ -380,7 +381,9 @@ class _EditDeckScreenState extends State<EditDeckScreen> {
   @override
   Widget build(BuildContext context) {
     final db = Provider.of<AppDatabase>(context, listen: false);
-    final colorScheme = Theme.of(context).colorScheme;
+    // On a tablet the deck's cards sit beside the form instead of below it.
+    final twoColumns = isWide(context) && _deckId != null;
+    final margin = pageMargin(context, maxWidth: twoColumns ? 1040 : 560);
 
     return Scaffold(
       appBar: AppBar(
@@ -425,6 +428,9 @@ class _EditDeckScreenState extends State<EditDeckScreen> {
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: FilledButton(
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+              ),
               onPressed: () => _save(db),
               child: const Text('Save'),
             ),
@@ -432,279 +438,281 @@ class _EditDeckScreenState extends State<EditDeckScreen> {
         ],
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        padding: EdgeInsets.fromLTRB(margin, 12, margin, 44),
+        child: twoColumns
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 32,
+                children: [
+                  Expanded(child: _buildForm(db)),
+                  Expanded(child: _buildCards(db)),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildForm(db),
+                  if (_deckId != null) ...[const SizedBox(height: 28), _buildCards(db)],
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _buildForm(AppDatabase db) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _sectionLabel(context, 'About this deck'),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _nameController,
+          decoration: const InputDecoration(
+            labelText: 'Deck Name',
+            prefixIcon: Icon(Icons.style_outlined),
+          ),
+          textCapitalization: TextCapitalization.words,
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _descController,
+          decoration: const InputDecoration(
+            labelText: 'Description (optional)',
+            prefixIcon: Icon(Icons.notes_outlined),
+          ),
+        ),
+        const SizedBox(height: 28),
+        _sectionLabel(context, 'Add a card'),
+        const SizedBox(height: 10),
+        SwitchListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+          tileColor: colorScheme.surfaceContainer,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          value: _isCloze,
+          onChanged: (v) => setState(() => _isCloze = v),
+          title: const Text('Cloze deletion'),
+          subtitle: Text(
+            _isCloze
+                ? 'Wrap the hidden part: "The capital is {{c::Paris}}"'
+                : 'A fill-in-the-blank card instead of front/back',
+            style: const TextStyle(fontSize: 14),
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _frontController,
+          decoration: InputDecoration(
+            labelText: _isCloze ? 'Text with {{c::hidden part}}' : 'Front (question)',
+            prefixIcon: const Icon(Icons.help_outline),
+          ),
+        ),
+        const SizedBox(height: 6),
+        _MediaAttachRow(
+          imagePath: _frontImagePath,
+          audioPath: _frontAudioPath,
+          onPickImage: () => _pickImage(true),
+          onPickAudio: () => _pickAudio(true),
+          onRemoveImage: () => setState(() => _frontImagePath = null),
+          onRemoveAudio: () => setState(() => _frontAudioPath = null),
+        ),
+        const SizedBox(height: 12),
+        if (!_isCloze) ...[
+          TextField(
+            controller: _backController,
+            decoration: const InputDecoration(
+              labelText: 'Back (answer)',
+              prefixIcon: Icon(Icons.lightbulb_outline),
+            ),
+            onSubmitted: (_) => _addCard(db),
+          ),
+          const SizedBox(height: 6),
+          _MediaAttachRow(
+            imagePath: _backImagePath,
+            audioPath: _backAudioPath,
+            onPickImage: () => _pickImage(false),
+            onPickAudio: () => _pickAudio(false),
+            onRemoveImage: () => setState(() => _backImagePath = null),
+            onRemoveAudio: () => setState(() => _backAudioPath = null),
+          ),
+          const SizedBox(height: 12),
+        ],
+        TextField(
+          controller: _tagsController,
+          decoration: const InputDecoration(
+            labelText: 'Tags (optional, comma-separated)',
+            prefixIcon: Icon(Icons.sell_outlined),
+          ),
+          onSubmitted: (_) => _addCard(db),
+        ),
+        const SizedBox(height: 14),
+        FilledButton.icon(
+          onPressed: () => _addCard(db),
+          icon: const Icon(Icons.add),
+          label: const Text('Add Card'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCards(AppDatabase db) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return StreamBuilder<List<Card>>(
+      stream: (db.select(db.cards)
+            ..where((c) => c.deckId.equals(_deckId!)))
+          .watch(),
+      builder: (context, snap) {
+        final allCards = snap.data ?? [];
+        final cards = allCards
+            .where((c) => cardMatchesQuery(
+                  front: c.front,
+                  back: c.back,
+                  tags: c.tags,
+                  query: _searchQuery,
+                ))
+            .toList();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _sectionLabel(context, 'DECK INFO'),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _nameController,
-              decoration: const InputDecoration(
-                labelText: 'Deck Name',
-                prefixIcon: Icon(Icons.style_outlined),
-              ),
-              textCapitalization: TextCapitalization.words,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _descController,
-              decoration: const InputDecoration(
-                labelText: 'Description (optional)',
-                prefixIcon: Icon(Icons.notes_outlined),
-              ),
-            ),
-            const SizedBox(height: 28),
-            _sectionLabel(context, 'ADD CARDS'),
-            const SizedBox(height: 10),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _isCloze,
-              onChanged: (v) => setState(() => _isCloze = v),
-              title: const Text('Cloze deletion'),
-              subtitle: Text(
-                _isCloze
-                    ? 'Wrap the hidden part: "The capital is {{c::Paris}}"'
-                    : 'A fill-in-the-blank card instead of front/back',
-                style: const TextStyle(fontSize: 12),
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _frontController,
-              decoration: InputDecoration(
-                labelText: _isCloze ? 'Text with {{c::hidden part}}' : 'Front (question)',
-                prefixIcon: const Icon(Icons.help_outline),
-              ),
-            ),
-            const SizedBox(height: 6),
-            _MediaAttachRow(
-              imagePath: _frontImagePath,
-              audioPath: _frontAudioPath,
-              onPickImage: () => _pickImage(true),
-              onPickAudio: () => _pickAudio(true),
-              onRemoveImage: () => setState(() => _frontImagePath = null),
-              onRemoveAudio: () => setState(() => _frontAudioPath = null),
-            ),
-            const SizedBox(height: 12),
-            if (!_isCloze) ...[
-              TextField(
-                controller: _backController,
-                decoration: const InputDecoration(
-                  labelText: 'Back (answer)',
-                  prefixIcon: Icon(Icons.lightbulb_outline),
-                ),
-                onSubmitted: (_) => _addCard(db),
-              ),
-              const SizedBox(height: 6),
-              _MediaAttachRow(
-                imagePath: _backImagePath,
-                audioPath: _backAudioPath,
-                onPickImage: () => _pickImage(false),
-                onPickAudio: () => _pickAudio(false),
-                onRemoveImage: () => setState(() => _backImagePath = null),
-                onRemoveAudio: () => setState(() => _backAudioPath = null),
-              ),
-              const SizedBox(height: 12),
+            if (allCards.isNotEmpty) ...[
+              _DeckHealthCard(cards: allCards),
+              const SizedBox(height: 20),
             ],
-            TextField(
-              controller: _tagsController,
-              decoration: const InputDecoration(
-                labelText: 'Tags (optional, comma-separated)',
-                prefixIcon: Icon(Icons.sell_outlined),
+            _sectionLabel(context, 'Your cards (${allCards.length})'),
+            const SizedBox(height: 10),
+            if (allCards.length > 5)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: TextField(
+                  controller: _searchController,
+                  decoration: const InputDecoration(
+                    labelText: 'Search cards',
+                    prefixIcon: Icon(Icons.search),
+                    isDense: true,
+                  ),
+                ),
               ),
-              onSubmitted: (_) => _addCard(db),
-            ),
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              onPressed: () => _addCard(db),
-              icon: const Icon(Icons.add),
-              label: const Text('Add Card'),
-            ),
-            if (_deckId != null) ...[
-              const SizedBox(height: 28),
-              StreamBuilder<List<Card>>(
-                stream: (db.select(db.cards)
-                      ..where((c) => c.deckId.equals(_deckId!)))
-                    .watch(),
-                builder: (context, snap) {
-                  final allCards = snap.data ?? [];
-                  final cards = allCards
-                      .where((c) => cardMatchesQuery(
-                            front: c.front,
-                            back: c.back,
-                            tags: c.tags,
-                            query: _searchQuery,
-                          ))
-                      .toList();
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (allCards.isNotEmpty) ...[
-                        _DeckHealthCard(cards: allCards),
-                        const SizedBox(height: 20),
-                      ],
-                      _sectionLabel(context, 'YOUR CARDS  (${allCards.length})'),
-                      const SizedBox(height: 10),
-                      if (allCards.length > 5)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: TextField(
-                            controller: _searchController,
-                            decoration: const InputDecoration(
-                              labelText: 'Search cards',
-                              prefixIcon: Icon(Icons.search),
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                      if (allCards.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Text(
-                            'No cards yet',
-                            style: TextStyle(color: colorScheme.onSurfaceVariant),
-                          ),
-                        )
-                      else if (cards.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Text(
-                            'No cards match "$_searchQuery"',
-                            style: TextStyle(color: colorScheme.onSurfaceVariant),
-                          ),
-                        )
-                      else
-                        ...cards.asMap().entries.map((entry) {
-                          final i = entry.key;
-                          final card = entry.value;
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            decoration: BoxDecoration(
-                              color: colorScheme.surface,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: colorScheme.outlineVariant),
-                            ),
-                            child: Material(
-                              color: Colors.transparent,
-                              borderRadius: BorderRadius.circular(12),
-                              clipBehavior: Clip.antiAlias,
-                              child: ListTile(
-                                onTap: () => _editCard(db, card),
-                                contentPadding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
-                                leading: Container(
-                                  width: 28,
-                                  height: 28,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: colorScheme.primaryContainer,
-                                    borderRadius: BorderRadius.circular(7),
-                                  ),
-                                  child: Text(
-                                    '${i + 1}',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: colorScheme.primary,
-                                    ),
-                                  ),
-                                ),
-                                title: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        card.isCloze ? maskCloze(card.front) : card.front,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w500,
-                                          fontSize: 14,
-                                        ),
-                                      ),
-                                    ),
-                                    if (card.isCloze) ...[
-                                      const SizedBox(width: 6),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: colorScheme.secondaryContainer,
-                                          borderRadius: BorderRadius.circular(6),
-                                        ),
-                                        child: Text(
-                                          'CLOZE',
-                                          style: TextStyle(
-                                            fontSize: 9,
-                                            fontWeight: FontWeight.w700,
-                                            color: colorScheme.onSecondaryContainer,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                                subtitle: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      card.isCloze ? revealCloze(card.front) : card.back,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: colorScheme.onSurfaceVariant,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                    if (parseTags(card.tags).isNotEmpty)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 4),
-                                        child: Wrap(
-                                          spacing: 4,
-                                          children: parseTags(card.tags)
-                                              .map((t) => Container(
-                                                    padding: const EdgeInsets.symmetric(
-                                                        horizontal: 6, vertical: 1),
-                                                    decoration: BoxDecoration(
-                                                      color: colorScheme.primaryContainer,
-                                                      borderRadius: BorderRadius.circular(999),
-                                                    ),
-                                                    child: Text(
-                                                      t,
-                                                      style: TextStyle(
-                                                        fontSize: 10,
-                                                        color: colorScheme.primary,
-                                                      ),
-                                                    ),
-                                                  ))
-                                              .toList(),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                                isThreeLine: parseTags(card.tags).isNotEmpty,
-                                trailing: IconButton(
-                                  icon: Icon(
-                                    Icons.delete_outline,
-                                    color: colorScheme.error,
-                                    size: 20,
-                                  ),
-                                  tooltip: 'Delete card',
-                                  onPressed: () => _confirmDeleteCard(db, card),
-                                ),
-                                dense: true,
+            if (allCards.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  'No cards yet',
+                  style: TextStyle(color: colorScheme.onSurfaceVariant),
+                ),
+              )
+            else if (cards.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  'No cards match "$_searchQuery"',
+                  style: TextStyle(color: colorScheme.onSurfaceVariant),
+                ),
+              )
+            else
+              ...cards.map((card) {
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  decoration: BoxDecoration(
+                    color: colorScheme.surfaceContainer,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Material(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(20),
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      onTap: () => _editCard(db, card),
+                      contentPadding: const EdgeInsets.fromLTRB(20, 6, 8, 6),
+                      title: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              card.isCloze ? maskCloze(card.front) : card.front,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 16,
                               ),
                             ),
-                          );
-                        }),
-                    ],
-                  );
-                },
-              ),
-            ],
-            const SizedBox(height: 32),
+                          ),
+                          if (card.isCloze) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: colorScheme.secondaryContainer,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                'CLOZE',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: colorScheme.onSecondaryContainer,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            card.isCloze ? revealCloze(card.front) : card.back,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: colorScheme.onSurfaceVariant,
+                              fontSize: 14,
+                            ),
+                          ),
+                          if (parseTags(card.tags).isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Wrap(
+                                spacing: 4,
+                                children: parseTags(card.tags)
+                                    .map((t) => Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 10, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: colorScheme.surface,
+                                            borderRadius: BorderRadius.circular(999),
+                                          ),
+                                          child: Text(
+                                            t,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: colorScheme.onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ))
+                                    .toList(),
+                              ),
+                            ),
+                        ],
+                      ),
+                      isThreeLine: parseTags(card.tags).isNotEmpty,
+                      trailing: IconButton(
+                        icon: Icon(
+                          Icons.delete_outline,
+                          color: colorScheme.onSurfaceVariant,
+                          size: 22,
+                        ),
+                        tooltip: 'Delete card',
+                        onPressed: () => _confirmDeleteCard(db, card),
+                      ),
+                      dense: true,
+                    ),
+                  ),
+                );
+              }),
           ],
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -712,10 +720,9 @@ class _EditDeckScreenState extends State<EditDeckScreen> {
     return Text(
       text,
       style: TextStyle(
-        fontSize: 11,
+        fontSize: 18,
         fontWeight: FontWeight.w700,
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
-        letterSpacing: 1.2,
+        color: Theme.of(context).colorScheme.onSurface,
       ),
     );
   }
@@ -792,7 +799,6 @@ class _EditCardDialogState extends State<_EditCardDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: const Text('Edit Card'),
       content: SingleChildScrollView(
         child: Column(
@@ -919,11 +925,10 @@ class _DeckHealthCard extends StatelessWidget {
     ];
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: colorScheme.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colorScheme.outlineVariant),
+        color: colorScheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -935,8 +940,8 @@ class _DeckHealthCard extends StatelessWidget {
                 style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: scoreColor),
               ),
               Text(
-                'HEALTH',
-                style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: colorScheme.onSurfaceVariant),
+                'Health',
+                style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
               ),
             ],
           ),
@@ -945,7 +950,7 @@ class _DeckHealthCard extends StatelessWidget {
             child: issues.isEmpty
                 ? Text(
                     'No issues found',
-                    style: TextStyle(fontSize: 13, color: colorScheme.onSurfaceVariant),
+                    style: TextStyle(fontSize: 15, color: colorScheme.onSurfaceVariant),
                   )
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -953,8 +958,8 @@ class _DeckHealthCard extends StatelessWidget {
                         .map((issue) => Padding(
                               padding: const EdgeInsets.only(bottom: 2),
                               child: Text(
-                                '• $issue',
-                                style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
+                                issue,
+                                style: TextStyle(fontSize: 14, color: colorScheme.onSurfaceVariant),
                               ),
                             ))
                         .toList(),

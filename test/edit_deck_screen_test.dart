@@ -125,7 +125,7 @@ void main() {
 
     // The card should now be listed on this same screen.
     expect(find.text('Front Side'), findsOneWidget);
-    expect(find.textContaining('YOUR CARDS'), findsOneWidget);
+    expect(find.textContaining('Your cards'), findsOneWidget);
 
     // Tap Save to finish.
     await tester.tap(find.text('Save'));
@@ -394,6 +394,8 @@ void main() {
       find.byType(TextField).at(2),
       'Paris is the {{c::capital}} of France',
     );
+    await tester.ensureVisible(find.text('Add Card'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Add Card'));
     await tester.pumpAndSettle();
 
@@ -428,7 +430,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // A single fresh, unreviewed card is exactly the "never reviewed" issue.
-    expect(find.text('HEALTH'), findsOneWidget);
+    expect(find.text('Health'), findsOneWidget);
     expect(find.textContaining('never reviewed'), findsOneWidget);
 
     await db.close();

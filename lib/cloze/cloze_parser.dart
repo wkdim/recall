@@ -15,3 +15,18 @@ String maskCloze(String template) {
 String revealCloze(String template) {
   return template.replaceAllMapped(_clozePattern, (m) => m.group(1) ?? '');
 }
+
+/// The answer view in pieces, so the UI can make the recalled words stand
+/// out from the sentence around them. Joined together they read exactly
+/// like [revealCloze].
+List<({String text, bool isAnswer})> splitCloze(String template) {
+  final parts = <({String text, bool isAnswer})>[];
+  var end = 0;
+  for (final m in _clozePattern.allMatches(template)) {
+    if (m.start > end) parts.add((text: template.substring(end, m.start), isAnswer: false));
+    parts.add((text: m.group(1) ?? '', isAnswer: true));
+    end = m.end;
+  }
+  if (end < template.length) parts.add((text: template.substring(end), isAnswer: false));
+  return parts;
+}

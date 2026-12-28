@@ -4,7 +4,7 @@ import 'package:flutter_gemma_litertlm/flutter_gemma_litertlm.dart';
 import 'package:provider/provider.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import 'database/database.dart';
-import 'screens/deck_list_screen.dart';
+import 'screens/home_shell.dart';
 import 'theme/app_theme.dart';
 
 /// Sentry project: recall-av / flutter. A DSN is safe to embed in client
@@ -49,7 +49,7 @@ class FlashcardApp extends StatelessWidget {
       theme: buildLightTheme(),
       darkTheme: buildDarkTheme(),
       themeMode: ThemeMode.system,
-      home: const DeckListScreen(),
+      home: const HomeShell(),
     );
   }
 }
