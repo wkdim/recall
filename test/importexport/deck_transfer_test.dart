@@ -63,6 +63,25 @@ void main() {
       );
     });
 
+    test('a tampered file cannot crash the app or hide cards for ever', () {
+      DeckExport load(String fields) => decodeDeckFromJson(
+          '{"name":"D","cards":[{"front":"a","back":"b",$fields}]}');
+
+      for (final fields in [
+        '"easeFactor":"x","interval":"x","repetitions":[]',
+        '"easeFactor":1e999,"interval":1e999,"repetitions":1e999',
+        '"easeFactor":-5,"interval":-5,"repetitions":-5',
+        '"interval":9000000000000000000',
+      ]) {
+        final card = load(fields).cards.single;
+        expect(card.easeFactor, inInclusiveRange(1.3, 10), reason: fields);
+        expect(card.interval, inInclusiveRange(1, 36500), reason: fields);
+        expect(card.repetitions, inInclusiveRange(0, 36500), reason: fields);
+      }
+      expect(() => decodeDeckFromJson('{"name":"D","description":5,"cards":[]}'),
+          throwsA(isA<InvalidDeckFileException>()));
+    });
+
     test('missing SM-2 fields on a card default to a fresh card', () {
       final decoded = decodeDeckFromJson(
         '{"name": "Deck", "cards": [{"front": "a", "back": "b"}]}',

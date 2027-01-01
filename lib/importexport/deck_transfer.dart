@@ -63,6 +63,11 @@ String encodeDeckToJson(DeckExport deck) {
   return const JsonEncoder.withIndent('  ').convert(map);
 }
 
+/// Decks get shared, so a file can hold anything: keeps [value] between [min]
+/// and [max] (36500 days is 100 years), or uses [orElse] if it isn't a number.
+num _numberIn(Object? value, num min, num max, {required num orElse}) =>
+    value is num ? value.clamp(min, max) : orElse;
+
 DeckExport decodeDeckFromJson(String jsonStr) {
   final Object? decoded;
   try {
@@ -77,6 +82,10 @@ DeckExport decodeDeckFromJson(String jsonStr) {
   final name = decoded['name'];
   if (name is! String || name.trim().isEmpty) {
     throw const InvalidDeckFileException('Missing or empty deck "name".');
+  }
+  final description = decoded['description'];
+  if (description is! String?) {
+    throw const InvalidDeckFileException('The deck "description" must be text.');
   }
   final rawCards = decoded['cards'];
   if (rawCards is! List) {
@@ -100,16 +109,16 @@ DeckExport decodeDeckFromJson(String jsonStr) {
     cards.add(CardRecord(
       front: front,
       back: back,
-      easeFactor: (entry['easeFactor'] as num?)?.toDouble() ?? 2.5,
-      interval: (entry['interval'] as num?)?.toInt() ?? 1,
-      repetitions: (entry['repetitions'] as num?)?.toInt() ?? 0,
+      easeFactor: _numberIn(entry['easeFactor'], 1.3, 10, orElse: 2.5).toDouble(),
+      interval: _numberIn(entry['interval'], 1, 36500, orElse: 1).toInt(),
+      repetitions: _numberIn(entry['repetitions'], 0, 36500, orElse: 0).toInt(),
       nextReview: nextReview,
     ));
   }
 
   return DeckExport(
     name: name,
-    description: decoded['description'] as String?,
+    description: description,
     cards: cards,
   );
 }
